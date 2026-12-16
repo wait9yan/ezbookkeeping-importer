@@ -2,6 +2,10 @@ class ImporterError(Exception):
     """可持久化并对用户呈现的明确业务错误。"""
 
 
+class AIError(ImporterError):
+    """模型请求失败或响应不可用，消息不包含原始请求或响应。"""
+
+
 class Conflict(ImporterError):
     pass
 

@@ -76,8 +76,8 @@ class Handler(BaseHTTPRequestHandler):
             assert any(c['id'] == '12' for c in source['categories'])
             with state.lock:
                 state.classifications += 1
-            decision = {'source_row_id': source['source_row_id'],
-                        'classification_status': 'matched', 'category_id': '12',
+            assert 'source_row_id' not in source
+            decision = {'classification_status': 'matched', 'category_id': '12',
                         'reason': '合成验收分类', 'evidence': [source['merchant']]}
             self.reply({'choices': [{'finish_reason': 'stop',
                                     'message': {'content': json.dumps(decision)}}]})

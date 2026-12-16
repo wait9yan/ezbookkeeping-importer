@@ -45,6 +45,9 @@ def test_source_requires_delivery_context():
     settings = SimpleNamespace(mail=SimpleNamespace(host="imap.qq.com"))
     assert source_status(raw, settings, "imap")[0] == "requires_acceptance"
     raw = b"Received: from bank by mx.qq.com; Thu, 1 Jan 2026 12:00:00 +0800\r\n" + raw
+    assert source_status(raw, settings, "imap")[0] == "requires_acceptance"
+    raw = raw.replace(b"spf=pass;", b"spf=pass smtp.mailfrom=message.cmbchina.com;")
+    assert source_status(raw.split(b"\r\n", 1)[1], settings, "imap")[0] == "requires_acceptance"
     assert source_status(raw, settings, "imap")[0] == "verified"
     assert source_status(raw, settings, "eml")[0] == "requires_acceptance"
 

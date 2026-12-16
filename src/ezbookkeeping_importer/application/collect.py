@@ -137,11 +137,15 @@ def _qq_authentication_results(value: str) -> bool:
         return False
     results = {}
     for section in sections[1:]:
+        # QQ 偶尔在 DMARC 方法名首字母后折行，只恢复这一种原始折行。
+        section = re.sub(r"^d\r\n[ \t]+marc(?=\s*=)", "dmarc", section, flags=re.I)
         result = re.match(r"(spf|dkim|dmarc)(?:/1)?\s*=\s*([a-z]+)(?=\s|$)", section, re.IGNORECASE)
         if not result:
             return False
         method, verdict = (part.lower() for part in result.groups())
-        if method in results or verdict != "pass":
+        if method in results or verdict not in {
+            "pass", "fail", "none", "softfail", "neutral", "temperror", "permerror", "policy",
+        }:
             return False
         attributes = {}
         remaining = section[result.end() :].strip()
@@ -161,11 +165,16 @@ def _qq_authentication_results(value: str) -> bool:
                 text = re.sub(r"\\(.)", r"\1", text[1:-1])
             attributes[key] = text.lower()
             remaining = remaining[attribute.end() :].strip()
-        results[method] = attributes
-    return set(results) == {"spf", "dkim", "dmarc"} and results["dmarc"].get("header.from") in {
-        "cmbchina.com",
-        "message.cmbchina.com",
-    }
+        results[method] = attributes if verdict == "pass" else {}
+    domain = "message.cmbchina.com"
+    if results.get("dmarc", {}).get("header.from") != domain:
+        return False
+    if results.get("dkim", {}).get("header.d") == domain:
+        return True
+    mailfrom = results.get("spf", {}).get("smtp.mailfrom", "")
+    if mailfrom.startswith("<") and mailfrom.endswith(">"):
+        mailfrom = mailfrom[1:-1]
+    return bool(re.fullmatch(r"(?:[a-z0-9._+%-]+@)?" + re.escape(domain), mailfrom))
 
 
 def source_status(raw: bytes, settings, origin: str) -> tuple[str, str]:

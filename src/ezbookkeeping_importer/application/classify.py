@@ -5,7 +5,7 @@ from datetime import datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from ..domain.errors import ImporterError, LedgerError, LogPersistenceError
+from ..domain.errors import AIError, ImporterError, LedgerError, LogPersistenceError
 from ..domain.money import cents
 from ..domain.accounts import AccountMatchError, match_account, decision_currency
 from .ports import Classifier, Ledger, Store
@@ -71,11 +71,21 @@ def classify_expense(transaction: dict, settings, ledger: Ledger, ai: Classifier
             "category_id": category_id,
         }
     elif ai and settings.classification_mode == "ai":
-        classification = ai.classify(
-            transaction["id"],
-            facts["merchant_raw"],
-            [c for c in eligible if str(c["id"]) != fallback_id],
-        )
+        candidates = [c for c in eligible if str(c["id"]) != fallback_id]
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                classification = ai.classify(transaction["id"], facts["merchant_raw"], candidates)
+                break
+            except AIError as exc:
+                if attempt == max_attempts:
+                    classification = {
+                        "source_row_id": transaction["id"],
+                        "classification_status": "ai_fallback",
+                        "category_id": fallback_id,
+                        "reason": str(exc),
+                        "attempts": attempt,
+                    }
         category_id = (
             str(classification["category_id"])
             if classification["classification_status"] == "matched"
@@ -228,19 +238,16 @@ def _classify_one(store, settings, ledger, ai, transaction, search_results):
             saved if saved.get("payload") else decide(transaction, settings, ledger, ai)
         )
     classification = import_decision.get("classification") or {}
-    category = (
-        "decision_reused"
-        if rechecking
-        else None
-        if not classification
-        else (
-            "rule_matched"
-            if classification.get("reason") == "merchant_rule"
-            else "ai_matched"
-            if classification.get("classification_status") == "matched"
-            else "unmatched"
-        )
-    )
+    if rechecking:
+        category = "decision_reused"
+    elif not classification:
+        category = None
+    elif classification.get("reason") == "merchant_rule":
+        category = "rule_matched"
+    elif classification.get("classification_status") == "matched":
+        category = "ai_matched"
+    else:
+        category = classification.get("classification_status", "unmatched")
     if report['report_type'] == 'monthly':
         from .sources import report_row, group_evidence, group_markers
         row = report_row(report, transaction['report_row_key'])
