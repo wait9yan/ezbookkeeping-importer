@@ -49,6 +49,29 @@ def test_daily_types_identity_multiplicity_and_alternative():
     assert result.rows[-1].event_type == "refund"
 
 
+def test_daily_mail_order_reversal_preserves_other_purchases():
+    result = BankParser().parse(daily([
+        ("02:00:00", "USD -1.99", "尾号1234 邮购撤销 合成商户"),
+        ("12:00:00", "CNY 10.00", "尾号1234 消费 合成商户"),
+    ]))
+    assert not result.issues
+    reversal, purchase = result.rows
+    assert reversal.event_type == "refund"
+    assert reversal.original_currency == "USD"
+    assert reversal.original_amount == Decimal("-1.99")
+    assert reversal.extra["bank_event"] == "邮购撤销"
+    assert purchase.event_type == "expense"
+
+
+@pytest.mark.parametrize("amount", ["0.00", "1.99"])
+def test_daily_mail_order_reversal_requires_negative_amount(amount):
+    result = BankParser().parse(
+        daily([("02:00:00", f"USD {amount}", "尾号1234 邮购撤销 合成商户")])
+    )
+    assert not result.rows
+    assert result.issues[0].detail == "日报类型与金额符号不一致"
+
+
 def test_daily_invalid_row_preserved_and_sign_not_guessed():
     result = BankParser().parse(
         daily(

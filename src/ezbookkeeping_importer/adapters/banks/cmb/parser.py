@@ -192,6 +192,7 @@ class BankParser:
                     "邮购": "expense",
                     "预授权完成": "expense",
                     "退货": "refund",
+                    "邮购撤销": "refund",
                 }.get(detail.group(2))
                 if event is None:
                     raise ValueError("不支持的日报交易类型")
