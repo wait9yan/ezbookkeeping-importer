@@ -16,7 +16,7 @@ from ezbookkeeping_importer.application.classify import classify_pending, decide
 from ezbookkeeping_importer.application.parse import parse_pending
 from ezbookkeeping_importer.application.reconcile import reconcile
 from ezbookkeeping_importer.application.write import complete, recover_dispatching, write_queued
-from ezbookkeeping_importer.domain.errors import ImporterError, LogPersistenceError
+from ezbookkeeping_importer.domain.errors import AIError, ImporterError, LogPersistenceError
 
 database = pipeline.database
 settings = pipeline.settings
@@ -296,6 +296,36 @@ def test_already_applied_settlement_logs_zero_send_and_preserves_identity(
     assert current["import_decision"]["target_currency"] == "CNY"
     assert event_log.one("settlement_already_applied")["task_id"] == task["id"]
     assert event_log.named("write_verified") == event_log.named("write_attempt_registered") == []
+
+
+@pytest.mark.parametrize("failures", [1, 2, 3])
+def test_ai_retries_only_classification_and_writes_once(
+    database, tmp_path, settings, event_log, failures
+):
+    store, ledger = database.store, pipeline.Ledger()
+    pipeline.import_daily(store, tmp_path, settings)
+    ai = Mock()
+    ai.classify.side_effect = [AIError("Classification HTTP request failed")] * failures + [
+        {"classification_status": "matched", "category_id": "edited-category", "reason": "合成用途"}
+    ]
+    classify_pending(store, settings.model_copy(update={"classification_mode": "ai"}), ledger, ai)
+    assert ai.classify.call_count == min(failures + 1, 3)
+    assert store.one("SELECT count(*) AS n FROM background_task")["n"] == 1
+    counts = event_log.one("classification_completed")["counts"]
+    write_queued(store, ledger)
+    current = store.one("SELECT * FROM bank_transactions")
+    assert current["import_status"] == "booked"
+    assert len(ledger.create_calls) == 1
+    if failures == 3:
+        assert ledger.create_calls[0]["categoryId"] == "category"
+        assert counts["ai_fallback"] == 1 and not counts.get("unmatched")
+        assert current["import_decision"]["classification"] == {
+            "source_row_id": current["id"], "classification_status": "ai_fallback",
+            "category_id": "category", "attempts": 3, "reason": "Classification HTTP request failed",
+        }
+    else:
+        assert ledger.create_calls[0]["categoryId"] == "edited-category"
+        assert counts["ai_matched"] == 1
 
 
 def test_valid_ai_unmatched_is_counted_separately_from_model_failure(

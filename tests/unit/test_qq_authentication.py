@@ -211,3 +211,40 @@ def test_duplicate_subject_cannot_hide_a_forward_marker():
         source_status(raw(extra="Subject: Fwd: bank report\r\n"), SETTINGS, "imap")[0]
         == "requires_acceptance"
     )
+
+
+@pytest.mark.parametrize("methods", [
+    "spf=pass smtp.mailfrom=<bank@message.cmbchina.com>; dkim=fail(No key)",
+    "spf=fail; dkim=pass header.d=message.cmbchina.com",
+    "dkim=pass header.d=message.cmbchina.com",
+    "spf=pass smtp.mailfrom=message.cmbchina.com",
+])
+def test_dmarc_and_one_aligned_pass_are_sufficient(methods):
+    auth = f"mx.qq.com; {methods}; dmarc=pass header.from=message.cmbchina.com"
+    assert source_status(raw(auth), SETTINGS, "imap")[0] == "verified"
+
+
+def test_qq_folded_dmarc_with_missing_dkim_key():
+    auth = (
+        "mx.qq.com; spf=pass smtp.mailfrom=<ban\r\n\t k@message.cmbchina.com>; "
+        "dkim=fail(No key) header.d=message.cmbchina.com; d\r\n\t marc=pass "
+        "header.from=message.cmbchina.com"
+    )
+    assert source_status(raw(auth), SETTINGS, "imap")[0] == "verified"
+
+
+@pytest.mark.parametrize("auth", [
+    AUTH.replace("dmarc=pass", "dmarc=fail"),
+    AUTH.replace("dmarc=pass", "dmarc=none"),
+    AUTH.replace("header.from=message.cmbchina.com", "header.from=cmbchina.com"),
+    AUTH.replace("spf=pass", "spf=fail").replace("dkim=pass", "dkim=fail"),
+    AUTH.replace("spf=pass", "spf=fail").replace("header.d=message.cmbchina.com", "header.d=evil.test"),
+    AUTH.replace("dkim=pass", "dkim=fail").replace("smtp.mailfrom=message.cmbchina.com",
+                                                 "smtp.mailfrom=message.cmbchina.com.evil.test"),
+    AUTH.replace("dkim=pass", "dkim=fail").replace("smtp.mailfrom=message.cmbchina.com",
+                                                 "smtp.mailfrom=x@evil.test@message.cmbchina.com"),
+    AUTH + "; dkim=fail",
+    AUTH.replace("dmarc=pass", "d marc=pass"),
+])
+def test_unaligned_or_ambiguous_auth_requires_review(auth):
+    assert source_status(raw(auth), SETTINGS, "imap")[0] == "requires_acceptance"

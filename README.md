@@ -71,7 +71,7 @@ uv sync --frozen
 classification_mode = "rules_only"
 ```
 
-未命中规则的消费进入「待分类」，之后可在 ezBookkeeping 调整；模型接口失败会形成异常。
+未命中规则的消费进入「待分类」，之后可在 ezBookkeeping 调整；模型调用失败会自动重试两次，仍失败则记入「待分类」并保留失败原因。
 
 ### 3. 检查与启动
 
